@@ -6,6 +6,12 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
   dnl For ACSM_RPATHFLAG
   AC_REQUIRE([ACSM_SET_CXX_FLAGS])
 
+  dnl The device compilers need the standard that ACSM_CXX_COMPILER_STANDARD
+  dnl detects.  AC_REQUIRE would expand that macro with its default arguments,
+  dnl before the caller's own call, so check the order instead.
+  m4_provide_if([ACSM_CXX_COMPILER_STANDARD], [],
+                [m4_fatal([ACSM_CONFIGURE_KOKKOS must follow ACSM_CXX_COMPILER_STANDARD])])
+
   AC_ARG_VAR([KOKKOS_CXXFLAGS], [Extra C++ flags for compiling Kokkos sources])
 
   AC_ARG_WITH([kokkos],
@@ -78,9 +84,7 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
                     [-std=*], [],
                     [acsm_kokkos_host_cxx="${acsm_kokkos_host_cxx:+$acsm_kokkos_host_cxx }$acsm_word"])
           done
-          acsm_kokkos_std_flag=""
-          AS_IF([test "x$acsm_cxx_version" != "x" && test "$acsm_cxx_version" != "0"],
-                [acsm_kokkos_std_flag="-std=c++$acsm_cxx_version"])
+          acsm_kokkos_std_flag="-std=c++$acsm_cxx_version"
 
           dnl Only auto-detect if KOKKOS_CXX was not pre-set by the caller
           AS_IF([test "x$KOKKOS_CXX" = "x"],
