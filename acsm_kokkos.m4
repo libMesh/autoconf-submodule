@@ -60,6 +60,25 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
         [
           enablekokkos=yes
 
+          dnl CXX may carry -std switches, from the user, AC_PROG_CXX,
+          dnl or ACSM_CXX_COMPILER_STANDARD.  nvcc parses the words
+          dnl after -ccbin itself and rejects -std=gnu++ values, and
+          dnl hipcc and icpx would otherwise not see the standard at
+          dnl all.  Give device compilers the host compiler without
+          dnl those switches, plus the detected standard.  Query the
+          dnl MPI wrapper through the same command, so the -std switches
+          dnl do not reach its reported flags either.
+          acsm_kokkos_host_cxx=""
+          for acsm_word in $CXX; do
+            AS_CASE([$acsm_word],
+                    [-std=*], [],
+                    [acsm_kokkos_host_cxx="$acsm_kokkos_host_cxx $acsm_word"])
+          done
+          acsm_kokkos_host_cxx=`echo $acsm_kokkos_host_cxx`
+          acsm_kokkos_std_flag=""
+          AS_IF([test "x$acsm_cxx_version" != "x" && test "$acsm_cxx_version" != "0"],
+                [acsm_kokkos_std_flag="-std=c++$acsm_cxx_version"])
+
           dnl Only auto-detect if KOKKOS_CXX was not pre-set by the caller
           AS_IF([test "x$KOKKOS_CXX" = "x"],
             [
@@ -101,7 +120,7 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
                   AS_IF([test "x$NVCC" = "xno"],
                     [AC_MSG_ERROR([nvcc not found but Kokkos CUDA backend requested])])
                   KOKKOS_CXX="$NVCC"
-                  KOKKOS_CXXFLAGS="--forward-unknown-to-host-compiler -x cu --extended-lambda --expt-relaxed-constexpr -ccbin $CXX $KOKKOS_CXXFLAGS"
+                  KOKKOS_CXXFLAGS="--forward-unknown-to-host-compiler -x cu --extended-lambda --expt-relaxed-constexpr -ccbin $acsm_kokkos_host_cxx $acsm_kokkos_std_flag $KOKKOS_CXXFLAGS"
 
                   dnl
                   dnl credit to ChatGPT for the ensuing parsing of arch's from kokkos config
@@ -155,13 +174,14 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
                   AS_IF([test "x$HIPCC" = "xno"],
                     [AC_MSG_ERROR([hipcc not found but Kokkos HIP backend requested])])
                   KOKKOS_CXX="$HIPCC"
+                  KOKKOS_CXXFLAGS="$acsm_kokkos_std_flag $KOKKOS_CXXFLAGS"
                   ;;
                 sycl)
                   AC_PATH_PROG([ICPX],[icpx],[no],[$PATH])
                   AS_IF([test "x$ICPX" = "xno"],
                     [AC_MSG_ERROR([icpx not found but Kokkos SYCL backend requested])])
                   KOKKOS_CXX="$ICPX"
-                  KOKKOS_CXXFLAGS="-fsycl"
+                  KOKKOS_CXXFLAGS="-fsycl $acsm_kokkos_std_flag"
                   KOKKOS_LDFLAGS="-fsycl $KOKKOS_LDFLAGS"
                   ;;
                 openmp)
@@ -219,13 +239,13 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
               AC_MSG_CHECKING([for MPI compile flags to use with KOKKOS_CXX])
 
               dnl Check for flags from OpenMPI mpicxx
-              KOKKOS_MPI_CPPFLAGS=`$CXX -showme:compile 2>/dev/null`
-              KOKKOS_MPI_LDFLAGS=`$CXX -showme:link 2>/dev/null`
+              KOKKOS_MPI_CPPFLAGS=`$acsm_kokkos_host_cxx -showme:compile 2>/dev/null`
+              KOKKOS_MPI_LDFLAGS=`$acsm_kokkos_host_cxx -showme:link 2>/dev/null`
 
               dnl If we found no OpenMPI results, try MPICH arguments
               AS_IF([test "x$KOKKOS_MPI_CPPFLAGS" = "x"],
-                [KOKKOS_MPI_CPPFLAGS=`$CXX -cxx='' -compile_info 2>/dev/null`
-                 KOKKOS_MPI_LDFLAGS=`$CXX -cxx='' -link_info 2>/dev/null`
+                [KOKKOS_MPI_CPPFLAGS=`$acsm_kokkos_host_cxx -cxx='' -compile_info 2>/dev/null`
+                 KOKKOS_MPI_LDFLAGS=`$acsm_kokkos_host_cxx -cxx='' -link_info 2>/dev/null`
                 ])
 
 	      dnl If we still have nothing, try Intel MPI arguments.  The docs
@@ -233,8 +253,8 @@ AC_DEFUN([ACSM_CONFIGURE_KOKKOS],
 	      dnl without actually running it", so we shouldn't need to
 	      dnl actually create test.c etc.
               AS_IF([test "x$KOKKOS_MPI_CPPFLAGS" = "x"],
-                [KOKKOS_MPI_CPPFLAGS=`$CXX -show -c test.c 2>/dev/null | sed 's/^[^ ]* //'`
-                 KOKKOS_MPI_LDFLAGS=`$CXX -show -o a.out test.o 2>/dev/null | sed 's/^[^ ]* //'`
+                [KOKKOS_MPI_CPPFLAGS=`$acsm_kokkos_host_cxx -show -c test.c 2>/dev/null | sed 's/^[^ ]* //'`
+                 KOKKOS_MPI_LDFLAGS=`$acsm_kokkos_host_cxx -show -o a.out test.o 2>/dev/null | sed 's/^[^ ]* //'`
                 ])
 
               dnl Our MPI compiler might be reporting a mix of flags
